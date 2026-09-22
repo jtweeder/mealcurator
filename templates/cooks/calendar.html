@@ -1,0 +1,831 @@
+{% extends "base.html" %}
+{% load cooks_extras %}
+{% load static %}
+
+{% block css_style %}
+.calendar-wrap {
+    width: 95%;
+    max-width: 1300px;
+    margin: 12px auto 28px;
+    background: linear-gradient(180deg, #fff9f5 0%, #fff2ee 100%);
+    border: 1px solid #d8c8bf;
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
+    overflow-x: auto;
+}
+
+.calendar-header {
+    text-align: center;
+    margin-bottom: 10px;
+}
+
+.calendar-header h1 {
+    margin: 4px 0;
+    font-size: clamp(34px, 5vw, 52px);
+}
+
+.calendar-header h3 {
+    margin: 0;
+}
+
+.calendar-nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    margin: 10px 0 14px;
+}
+
+.calendar-nav .button {
+    margin: 0;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 14px;
+}
+
+.calendar-filter {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+    background: #fffffe;
+    border: 1px solid #d8c8bf;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.calendar-filter label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.calendar-filter form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(140px, auto));
+    align-items: end;
+    justify-content: center;
+    gap: 10px;
+}
+
+.field-group {
+    display: grid;
+    gap: 4px;
+}
+
+.calendar-filter .button,
+.calendar-filter button {
+    min-height: 38px;
+    margin: 0;
+}
+
+.calendar-filter input,
+.calendar-filter select,
+.calendar-filter button {
+    font-family: 'Be Vietnam Pro', sans-serif;
+    font-size: 14px;
+}
+
+.icon-button {
+    background: #fffffe;
+    border-top: 1px solid #CCCCCC;
+    border-right: 1px solid #333333;
+    border-bottom: 1px solid #333333;
+    border-left: 1px solid #CCCCCC;
+    border-radius: 2px;
+    height: 32px;
+    width: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.calendar-filter input,
+.calendar-filter select {
+    border: 1px solid #94bba0;
+    border-radius: 6px;
+    padding: 5px 7px;
+    background: #fff;
+}
+
+#days {
+    max-width: 80px;
+}
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(160px, 1fr));
+    gap: 10px;
+    min-width: 1120px;
+}
+
+.day-card {
+    border: 1px solid #cad7ce;
+    border-radius: 10px;
+    background: #fffffe;
+    padding: 10px;
+    min-height: 220px;
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.08);
+}
+
+.day-card.drag-over {
+    background: #ecffe9;
+    outline: 2px dashed #16a32e;
+}
+
+.day-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-family: 'Zilla Slab', serif;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed #bdd6c3;
+}
+
+.day-title-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.day-items {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.day-note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.day-note-item {
+    border: 1px dashed #a6c8ae;
+    border-radius: 6px;
+    padding: 6px 7px;
+    background: #fbfff8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.day-note {
+    flex: 1 1 auto;
+    border: 1px dashed #a6c8ae;
+    border-radius: 6px;
+    padding: 6px 7px;
+    background: #fbfff8;
+    color: #46654d;
+    font-size: 13px;
+    line-height: 1.3;
+    cursor: pointer;
+    min-height: 34px;
+    display: flex;
+    align-items: center;
+}
+
+.day-note.has-note {
+    color: #12381f;
+    border-style: solid;
+}
+
+.day-note.note-view {
+    border: none;
+    background: transparent;
+    padding: 0;
+    min-height: 0;
+    cursor: default;
+}
+
+.day-note-placeholder {
+    opacity: 0.85;
+}
+
+.day-note-edit {
+    display: none;
+}
+
+.day-note-edit.visible {
+    display: block;
+}
+
+.day-note-input {
+    width: 100%;
+    border: 1px solid #94bba0;
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-family: 'Be Vietnam Pro', sans-serif;
+    font-size: 13px;
+}
+
+.day-note-add {
+    border: 1px dashed #a6c8ae;
+    border-radius: 6px;
+    padding: 6px 7px;
+    background: #fbfff8;
+}
+
+.sched-item,
+.plan-item {
+    border: 1px solid #c8dacc;
+    border-radius: 8px;
+    padding: 8px;
+    background: #fff;
+    cursor: grab;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+.sched-item h4,
+.plan-item h4 {
+    margin: 0 0 4px;
+    color: #16a32e;
+    font-size: 17px;
+    line-height: 1.2;
+}
+
+.sched-actions {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.label-form {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.label-form label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.meal-label-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.label-form select,
+.label-form input,
+.label-form button,
+.sched-actions form button {
+    font-size: 13px;
+    min-height: 30px;
+    padding: 3px 7px;
+}
+
+.custom-label-wrap {
+    display: none;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+
+.custom-label-wrap.visible {
+    display: grid;
+}
+
+.custom-label-wrap input {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.delete-form {
+    margin: 0;
+}
+
+.action-buttons-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.action-buttons-row > form {
+    margin: 0;
+    display: block;
+}
+
+.label-form .custom-label-wrap label {
+    white-space: nowrap;
+}
+
+.panel-grid {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.panel {
+    background: #fffffe;
+    border: 1px solid #cad7ce;
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.08);
+}
+
+.plan-meal-pool {
+    max-height: 430px;
+    overflow-y: scroll;
+    padding-right: 6px;
+    scrollbar-gutter: stable;
+    border-top: 1px dashed #bdd6c3;
+    padding-top: 8px;
+}
+
+.plan-item a,
+.sched-item a {
+    text-decoration: none;
+    color: #1a8f35;
+}
+
+.plan-item a:hover,
+.sched-item a:hover {
+    text-decoration: underline;
+}
+
+.empty-note {
+    font-size: 13px;
+    color: #444;
+}
+
+.small-text {
+    font-size: 12px;
+}
+
+.hidden {
+    display: none;
+}
+
+@media (max-width: 950px) {
+    .panel-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .calendar-filter form {
+        grid-template-columns: 1fr;
+    }
+}
+{% endblock css_style %}
+
+{% block page_content %}
+<div class="calendar-wrap">
+    <div class="calendar-header">
+        <h1>{{ mp.name }} Calendar Planning</h1>
+        <h3>Plan out when to cook your meals</h3>
+    </div>
+
+    <div class="calendar-nav">
+        <a class="button" href="{% url 'view-plan' mp.id %}">Back to Plan Recipes</a>
+        <a class="button" href="{% url 'add_to_plan' mp.id %}">Add A Recipe to This Plan</a>
+        {% if user.is_staff %}
+        <a class="button" href="{% url 'ai-recipe-start' %}">Add AI Recipe to This Plan</a>
+        {% endif %}
+    </div>
+
+    <div class="calendar-filter">
+        <form method="get" action="{% url 'plan-calendar' mp.id %}">
+            <div class="field-group">
+                <label for="start">Start Date</label>
+                <input id="start" type="date" name="start" value="{{ start_date|date:'Y-m-d' }}" required>
+            </div>
+            <div class="field-group">
+                <label for="days">Days (max 30)</label>
+                <input id="days" type="number" name="days" min="1" max="30" value="{{ day_count }}" required>
+            </div>
+            <button type="submit">Update View</button>
+        </form>
+        <div class="filter-meta">
+            <a class="button" href="{% url 'plan-calendar' mp.id %}">Go Back to Default View</a>
+            <div class="filter-range">{{ start_date|date:'M d, Y' }} - {{ end_date|date:'M d, Y' }}</div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Meals on This Plan</h3>
+        <p class="small-text">Drag a recipe card onto any day to schedule it. Scroll in this panel for longer lists.</p>
+        <div class="plan-meal-pool">
+            {% for pm in plan_meals %}
+            <div class="plan-item" draggable="true" data-plan-meal-id="{{ pm.id }}">
+                <h4><a href="{{ pm.meal.rec_url }}" target="_blank" rel="noopener">{{ pm.meal.title }}</a></h4>
+                <div>{% include "meals/ranking.html" with rank=pm.review %}</div>
+            </div>
+            {% empty %}
+            <p class="empty-note">No recipes are on this meal plan yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="calendar-grid">
+        {% for day in calendar_days %}
+        <div class="day-card" data-date="{{ day.iso_date }}">
+            <div class="day-title">
+                <div class="day-title-main">
+                    <strong>{{ day.date|date:'D M d' }}</strong>
+                </div>
+            </div>
+            <div class="day-items">
+                <div class="day-note-list" data-note-list="{{ day.iso_date }}">
+                    {% for note in day.notes %}
+                    <div class="day-note-item" data-note-id="{{ note.id }}" data-note-date="{{ day.iso_date }}">
+                        <div class="day-note note-view has-note" data-note-display="{{ note.id }}" title="Double click to edit this note">{{ note.note }}</div>
+                        <div class="day-note-edit" data-note-edit-wrap="{{ note.id }}">
+                            <input class="day-note-input" data-note-input="{{ note.id }}" type="text" maxlength="120" value="{{ note.note }}" placeholder="Edit note">
+                        </div>
+                        <button type="button" class="icon-button" data-note-delete="{{ note.id }}" data-note-date="{{ day.iso_date }}" title="Delete note" aria-label="Delete note">
+                            <img src="{% static 'images/trash-2.svg' %}" alt="" width="16" height="16">
+                        </button>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="day-note-add" data-note-add-wrap="{{ day.iso_date }}">
+                    <div class="day-note day-note-placeholder" data-note-add-trigger="{{ day.iso_date }}" title="Click to add a note">Click to add a note</div>
+                    <div class="day-note-edit" data-note-add-edit-wrap="{{ day.iso_date }}">
+                        <input class="day-note-input" data-note-add-input="{{ day.iso_date }}" type="text" maxlength="120" value="" placeholder="Add a note">
+                    </div>
+                </div>
+                {% for entry in day.entries %}
+                <div class="sched-item" draggable="true" data-schedule-id="{{ entry.id }}">
+                    <h4><a href="{{ entry.meal_url }}" target="_blank" rel="noopener">{{ entry.meal_title }}</a></h4>
+                    <div>{% include "meals/ranking.html" with rank=entry.review %}</div>
+                    <div class="sched-actions">
+                        <form id="label-form-{{ entry.id }}" class="label-form" method="post" action="{% url 'plan-calendar-label' mp.id entry.id %}">
+                            {% csrf_token %}
+                            <div class="meal-label-row">
+                                <label for="sched-preset-{{ entry.id }}">Meal label:</label>
+                                <select class="meal-label-select" id="sched-preset-{{ entry.id }}" name="section_preset" data-entry-id="{{ entry.id }}">
+                                    <option value="">Any</option>
+                                    {% for key, value in section_presets %}
+                                    <option value="{{ key }}" {% if key == entry.section_preset %}selected{% endif %}>{{ value }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <span class="custom-label-wrap{% if entry.section_preset == 'ot' %} visible{% endif %}" data-custom-wrap="{{ entry.id }}">
+                                <label for="sched-label-{{ entry.id }}">Custom label:</label>
+                                <input class="custom-label-input" data-entry-id="{{ entry.id }}" id="sched-label-{{ entry.id }}" type="text" name="section_label" maxlength="64" value="{{ entry.section_label|default:'' }}" placeholder="Enter label">
+                            </span>
+                        </form>
+                        <div class="action-buttons-row">
+                            <form class="delete-form" method="post" action="{% url 'plan-calendar-delete' mp.id entry.id %}">
+                                {% csrf_token %}
+                                <button class="icon-button" type="submit" title="Delete meal from this day" aria-label="Delete meal from this day">
+                                    <img src="{% static 'images/trash-2.svg' %}" alt="" width="16" height="16">
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% empty %}
+                <p class="empty-note">No meals yet. Drop a meal card here.</p>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+(function() {
+    function getCookie(name) {
+        const value = `; ${document.cookie}`;
+        const parts = value.split(`; ${name}=`);
+        if (parts.length === 2) {
+            return parts.pop().split(';').shift();
+        }
+        return '';
+    }
+
+    let dragData = null;
+
+    function beginDrag(event) {
+        const source = event.currentTarget;
+        if (source.dataset.scheduleId) {
+            dragData = {type: 'scheduled', scheduleId: source.dataset.scheduleId};
+        } else if (source.dataset.planMealId) {
+            dragData = {type: 'plan', planMealId: source.dataset.planMealId};
+        } else {
+            dragData = null;
+        }
+    }
+
+    function setCustomLabelVisibility(selectNode) {
+        const entryId = selectNode.dataset.entryId;
+        const customWrap = document.querySelector(`[data-custom-wrap="${entryId}"]`);
+        if (!customWrap) {
+            return;
+        }
+        if (selectNode.value === 'ot') {
+            customWrap.classList.add('visible');
+        } else {
+            customWrap.classList.remove('visible');
+            const input = customWrap.querySelector('input');
+            if (input) {
+                input.value = '';
+            }
+        }
+    }
+
+    async function postData(url, payload) {
+        const body = new URLSearchParams(payload);
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-CSRFToken': getCookie('csrftoken'),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body
+        });
+        if (!response.ok) {
+            throw new Error('Calendar update failed');
+        }
+        return response.json();
+    }
+
+    function wireNoteItem(noteItem) {
+        const noteId = noteItem.dataset.noteId;
+        const dateKey = noteItem.dataset.noteDate;
+        const display = noteItem.querySelector(`[data-note-display="${noteId}"]`);
+        const editWrap = noteItem.querySelector(`[data-note-edit-wrap="${noteId}"]`);
+        const input = noteItem.querySelector(`[data-note-input="${noteId}"]`);
+        const deleteBtn = noteItem.querySelector(`[data-note-delete="${noteId}"]`);
+
+        if (display && editWrap && input) {
+            display.addEventListener('dblclick', () => {
+                display.classList.add('hidden');
+                editWrap.classList.add('visible');
+                input.dataset.originalValue = input.value;
+                input.focus();
+                input.select();
+            });
+
+            const saveEdit = async () => {
+                const noteText = input.value.trim();
+                if (!noteText) {
+                    input.value = input.dataset.originalValue || '';
+                    editWrap.classList.remove('visible');
+                    display.classList.remove('hidden');
+                    return;
+                }
+                try {
+                    const payload = await postData("{% url 'plan-calendar-note-update' mp.id 0 %}".replace('/0', `/${noteId}`), {
+                        note_text: noteText
+                    });
+                    input.value = payload.note;
+                    display.textContent = payload.note;
+                    editWrap.classList.remove('visible');
+                    display.classList.remove('hidden');
+                } catch (err) {
+                    alert('Could not update note. Please try again.');
+                    input.value = input.dataset.originalValue || input.value;
+                    editWrap.classList.remove('visible');
+                    display.classList.remove('hidden');
+                }
+            };
+
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    saveEdit();
+                }
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    input.value = input.dataset.originalValue || input.value;
+                    editWrap.classList.remove('visible');
+                    display.classList.remove('hidden');
+                }
+            });
+
+            input.addEventListener('blur', () => {
+                saveEdit();
+            });
+        }
+
+        if (deleteBtn) {
+            deleteBtn.addEventListener('click', async () => {
+                try {
+                    await postData("{% url 'plan-calendar-note-delete' mp.id 0 %}".replace('/0', `/${noteId}`), {});
+                    noteItem.remove();
+                } catch (err) {
+                    alert('Could not delete note. Please try again.');
+                }
+            });
+        }
+    }
+
+    function createNoteItem(noteId, noteText, dateKey) {
+        const noteItem = document.createElement('div');
+        noteItem.className = 'day-note-item';
+        noteItem.dataset.noteId = String(noteId);
+        noteItem.dataset.noteDate = dateKey;
+        noteItem.innerHTML = `
+            <div class="day-note note-view has-note" data-note-display="${noteId}" title="Double click to edit this note"></div>
+            <div class="day-note-edit" data-note-edit-wrap="${noteId}">
+                <input class="day-note-input" data-note-input="${noteId}" type="text" maxlength="120" placeholder="Edit note">
+            </div>
+            <button type="button" class="icon-button" data-note-delete="${noteId}" data-note-date="${dateKey}" title="Delete note" aria-label="Delete note">
+                <img src="{% static 'images/trash-2.svg' %}" alt="" width="16" height="16">
+            </button>
+        `;
+        const display = noteItem.querySelector(`[data-note-display="${noteId}"]`);
+        const input = noteItem.querySelector(`[data-note-input="${noteId}"]`);
+        display.textContent = noteText;
+        input.value = noteText;
+        return noteItem;
+    }
+
+    async function saveLabelForm(formNode) {
+        const formData = new FormData(formNode);
+        const payload = new URLSearchParams(formData);
+        const response = await fetch(formNode.action, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-CSRFToken': getCookie('csrftoken'),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: payload
+        });
+        if (!response.ok) {
+            throw new Error('Could not save meal label');
+        }
+        return response.json();
+    }
+
+    document.querySelectorAll('.sched-item, .plan-item').forEach((node) => {
+        node.addEventListener('dragstart', beginDrag);
+    });
+
+    document.querySelectorAll('.meal-label-select').forEach((selectNode) => {
+        setCustomLabelVisibility(selectNode);
+        selectNode.addEventListener('change', async () => {
+            setCustomLabelVisibility(selectNode);
+            const formNode = selectNode.closest('form');
+            if (!formNode) {
+                return;
+            }
+            try {
+                await saveLabelForm(formNode);
+            } catch (err) {
+                alert('Could not save meal label. Please try again.');
+            }
+        });
+    });
+
+    document.querySelectorAll('.custom-label-input').forEach((inputNode) => {
+        inputNode.addEventListener('blur', async () => {
+            const formNode = inputNode.closest('form');
+            if (!formNode) {
+                return;
+            }
+            const selectNode = formNode.querySelector('.meal-label-select');
+            if (selectNode && selectNode.value !== 'ot') {
+                return;
+            }
+            try {
+                await saveLabelForm(formNode);
+            } catch (err) {
+                alert('Could not save custom label. Please try again.');
+            }
+        });
+    });
+
+    document.querySelectorAll('.day-note-item').forEach((noteItem) => {
+        wireNoteItem(noteItem);
+    });
+
+    document.querySelectorAll('[data-note-add-trigger]').forEach((triggerNode) => {
+        triggerNode.addEventListener('click', () => {
+            const dateKey = triggerNode.dataset.noteAddTrigger;
+            const editWrap = document.querySelector(`[data-note-add-edit-wrap="${dateKey}"]`);
+            const input = document.querySelector(`[data-note-add-input="${dateKey}"]`);
+            if (!editWrap || !input) {
+                return;
+            }
+            editWrap.classList.add('visible');
+            input.focus();
+            input.select();
+        });
+    });
+
+    document.querySelectorAll('[data-note-add-input]').forEach((inputNode) => {
+        inputNode.addEventListener('keydown', (event) => {
+            const dateKey = inputNode.dataset.noteAddInput;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const noteText = inputNode.value.trim();
+                if (!noteText) {
+                    return;
+                }
+                postData("{% url 'plan-calendar-note-add' mp.id %}", {
+                    scheduled_date: dateKey,
+                    note_text: noteText
+                }).then((payload) => {
+                    const noteList = document.querySelector(`[data-note-list="${dateKey}"]`);
+                    if (!noteList) {
+                        return;
+                    }
+                    const noteItem = createNoteItem(payload.note_id, payload.note, dateKey);
+                    noteList.appendChild(noteItem);
+                    wireNoteItem(noteItem);
+                    inputNode.value = '';
+                    const editWrap = document.querySelector(`[data-note-add-edit-wrap="${dateKey}"]`);
+                    if (editWrap) {
+                        editWrap.classList.remove('visible');
+                    }
+                }).catch(() => {
+                    alert('Could not save note. Please try again.');
+                });
+            }
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                inputNode.value = '';
+                const editWrap = document.querySelector(`[data-note-add-edit-wrap="${dateKey}"]`);
+                if (editWrap) {
+                    editWrap.classList.remove('visible');
+                }
+            }
+        });
+
+        inputNode.addEventListener('blur', () => {
+            const dateKey = inputNode.dataset.noteAddInput;
+            const noteText = inputNode.value.trim();
+            if (!noteText) {
+                const editWrap = document.querySelector(`[data-note-add-edit-wrap="${dateKey}"]`);
+                if (editWrap) {
+                    editWrap.classList.remove('visible');
+                }
+                return;
+            }
+            postData("{% url 'plan-calendar-note-add' mp.id %}", {
+                scheduled_date: dateKey,
+                note_text: noteText
+            }).then((payload) => {
+                const noteList = document.querySelector(`[data-note-list="${dateKey}"]`);
+                if (!noteList) {
+                    return;
+                }
+                const noteItem = createNoteItem(payload.note_id, payload.note, dateKey);
+                noteList.appendChild(noteItem);
+                wireNoteItem(noteItem);
+                inputNode.value = '';
+                const editWrap = document.querySelector(`[data-note-add-edit-wrap="${dateKey}"]`);
+                if (editWrap) {
+                    editWrap.classList.remove('visible');
+                }
+            }).catch(() => {
+                alert('Could not save note. Please try again.');
+            });
+        });
+    });
+
+    document.querySelectorAll('.day-card').forEach((dayCard) => {
+        dayCard.addEventListener('dragover', (event) => {
+            event.preventDefault();
+            dayCard.classList.add('drag-over');
+        });
+        dayCard.addEventListener('dragleave', () => {
+            dayCard.classList.remove('drag-over');
+        });
+
+        dayCard.addEventListener('drop', async (event) => {
+            event.preventDefault();
+            dayCard.classList.remove('drag-over');
+            if (!dragData) {
+                return;
+            }
+
+            const dateTarget = dayCard.dataset.date;
+            try {
+                if (dragData.type === 'scheduled') {
+                    await postData("{% url 'plan-calendar-move' mp.id 0 %}".replace('/0', `/${dragData.scheduleId}`), {
+                        scheduled_date: dateTarget
+                    });
+                } else if (dragData.type === 'plan') {
+                    await postData("{% url 'plan-calendar-add' mp.id %}", {
+                        scheduled_date: dateTarget,
+                        plan_meal_id: dragData.planMealId,
+                        section_preset: '',
+                        section_label: ''
+                    });
+                }
+                window.location.reload();
+            } catch (err) {
+                alert('Could not update calendar. Please try again.');
+            }
+        });
+    });
+})();
+</script>
+{% endblock page_content %}

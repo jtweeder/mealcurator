@@ -1,4 +1,7 @@
-from django.shortcuts import render, redirect
+from datetime import datetime, timedelta
+
+from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
 from django.contrib import messages
@@ -8,7 +11,9 @@ from django.urls import reverse_lazy
 from django.db.models import F, Sum, Max, Case, When, Value
 from django.views.generic.edit import CreateView
 from django.contrib.postgres.search import SearchQuery, SearchRank
-from cooks.models import plan, plan_meal, plan_list
+from django.utils import timezone
+from cooks.models import (plan, plan_meal, plan_list, plan_meal_calendar,
+                          plan_calendar_placeholder)
 from meals.models import meal_item, mstr_recipe, mstr_recipe_list
 from mealcurator import choices
 from mealcurator.helperfuncs import check_blank
@@ -100,7 +105,7 @@ def view_plans(request):
 @login_required
 def view_plan(request, plan_id, review=None, meal_id=None):
     meal_plans = plan.objects.get(owner=request.user, id=plan_id)
-    meals = meal_plans.meals_on_plan.all().values('meal_id', 'meal__title',
+    meals = meal_plans.meals_on_plan.all().values('id', 'meal_id', 'meal__title',
                                                   'meal__vegan',
                                                   'meal__vegetarian',
                                                   'meal__meal_time',
@@ -122,7 +127,10 @@ def view_plan(request, plan_id, review=None, meal_id=None):
                                                            numreview=F('numreview') + numreview)
         plan_meal.objects.filter(plan_id=plan_id,
                                  meal_id=meal_id).update(review=review)
-    context = {'meals': meals, 'plan_view': True, 'mp': meal_plans}
+    context = {'meals': meals,
+               'plan_view': True,
+               'mp': meal_plans,
+               }
     if 'viewplans' in request.path_info:
         template = 'meals/showmeals.html'
     else:
@@ -203,6 +211,8 @@ def add_meal_to_plan(request, plan_id, meal_id):
 
 @login_required
 def del_meal_from_plan(request, plan_id, meal_id):
+    plan_meal_calendar.objects.filter(plan_id=plan_id,
+                                      plan_meal__meal_id=meal_id).delete()
     plan_meal.objects.filter(meal_id=meal_id, plan_id=plan_id).delete()
     plan_list.objects.filter(owner=request.user,
                              plan_id=plan_id, meal_id=meal_id).delete()
@@ -215,7 +225,270 @@ def del_plan(request, plan_id):
     plan.objects.filter(id=plan_id,
                         owner=request.user).update(soft_delete=True)
     plan_list.objects.filter(owner=request.user, plan_id=plan_id).delete()
+    plan_calendar_placeholder.objects.filter(plan_id=plan_id).delete()
     return redirect('welcome')
+
+
+def _calendar_start_date(meal_plan, request):
+    start_param = request.GET.get('start')
+    if start_param:
+        try:
+            return datetime.strptime(start_param, '%Y-%m-%d').date()
+        except ValueError:
+            pass
+
+    def sunday_on_or_before(target_date):
+        days_since_sunday = (target_date.weekday() + 1) % 7
+        return target_date - timedelta(days=days_since_sunday)
+
+    earliest = (plan_meal_calendar.objects.filter(plan=meal_plan)
+                .order_by('scheduled_date')
+                .values_list('scheduled_date', flat=True)
+                .first())
+    today = timezone.localdate()
+    base_sunday = sunday_on_or_before(today)
+    if earliest and earliest < base_sunday:
+        return sunday_on_or_before(earliest)
+    return base_sunday
+
+
+def _calendar_day_count(request):
+    days = request.GET.get('days', '14')
+    try:
+        days = int(days)
+    except ValueError:
+        days = 14
+    days = max(7, min(days, 56))
+    return ((days + 6) // 7) * 7
+
+
+def _calendar_payload(meal_plan, start_date, day_count):
+    end_date = start_date + timedelta(days=day_count - 1)
+    entries = (plan_meal_calendar.objects
+               .filter(plan=meal_plan,
+                       scheduled_date__gte=start_date,
+                       scheduled_date__lte=end_date)
+               .select_related('plan_meal__meal')
+               .order_by('scheduled_date', 'date_created', 'id'))
+    note_items = (plan_calendar_placeholder.objects
+                  .filter(plan=meal_plan,
+                          placeholder_date__gte=start_date,
+                          placeholder_date__lte=end_date)
+                  .order_by('placeholder_date', 'date_created', 'id'))
+
+    entries_by_date = {}
+    notes_by_date = {}
+    for day_offset in range(day_count):
+        cur_date = start_date + timedelta(days=day_offset)
+        iso_day = cur_date.isoformat()
+        entries_by_date[iso_day] = []
+        notes_by_date[iso_day] = []
+
+    for entry in entries:
+        day_key = entry.scheduled_date.isoformat()
+        entries_by_date.setdefault(day_key, []).append({
+            'id': entry.id,
+            'meal_id': str(entry.plan_meal.meal_id),
+            'meal_title': entry.plan_meal.meal.title,
+            'meal_url': entry.plan_meal.meal.rec_url,
+            'review': entry.plan_meal.review if entry.plan_meal else 0,
+            'section_preset': entry.section_preset,
+            'section_label': entry.section_label,
+            'display_section': entry.display_section(),
+        })
+
+    for item in note_items:
+        day_key = item.placeholder_date.isoformat()
+        notes_by_date.setdefault(day_key, []).append({
+            'id': item.id,
+            'note': item.label,
+        })
+
+    day_rows = []
+    for day_offset in range(day_count):
+        cur_date = start_date + timedelta(days=day_offset)
+        iso_day = cur_date.isoformat()
+        day_rows.append({
+            'date': cur_date,
+            'iso_date': iso_day,
+            'entries': entries_by_date.get(iso_day, []),
+            'notes': notes_by_date.get(iso_day, []),
+        })
+
+    return {
+        'day_count': day_count,
+        'start_date': start_date,
+        'end_date': end_date,
+        'calendar_days': day_rows,
+        'month_context': f"{start_date.strftime('%b %Y')} - {end_date.strftime('%b %Y')}",
+    }
+
+
+def _is_json_request(request):
+    return request.headers.get('x-requested-with') == 'XMLHttpRequest'
+
+
+@login_required
+def meal_plan_calendar(request, plan_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    start_date = _calendar_start_date(meal_plan, request)
+    day_count = _calendar_day_count(request)
+    payload = _calendar_payload(meal_plan, start_date, day_count)
+    plan_meals = (plan_meal.objects
+                  .filter(plan=meal_plan)
+                  .exclude(meal__dummy=True)
+                  .select_related('meal')
+                  .order_by('meal__title'))
+
+    context = {
+        'mp': meal_plan,
+        'plan_meals': plan_meals,
+        'section_presets': plan_meal_calendar.section_presets,
+        **payload,
+    }
+    return render(request, 'cooks/calendar.html', context)
+
+
+@login_required
+def calendar_add_meal(request, plan_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    if request.method != 'POST':
+        return redirect('plan-calendar', plan_id=plan_id)
+
+    plan_meal_id = request.POST.get('plan_meal_id')
+    scheduled_date = request.POST.get('scheduled_date')
+    section_preset = request.POST.get('section_preset') or None
+    section_label = request.POST.get('section_label') or None
+
+    selected_plan_meal = get_object_or_404(plan_meal, id=plan_meal_id, plan=meal_plan)
+    schedule = plan_meal_calendar.objects.create(
+        plan=meal_plan,
+        plan_meal=selected_plan_meal,
+        scheduled_date=scheduled_date,
+        section_preset=section_preset,
+        section_label=section_label,
+    )
+
+    if _is_json_request(request):
+        return JsonResponse({'ok': True, 'schedule_id': schedule.id})
+    return redirect(f"{reverse_lazy('plan-calendar', kwargs={'plan_id': plan_id})}?start={scheduled_date}&days=14")
+
+
+@login_required
+def calendar_move_meal(request, plan_id, schedule_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    schedule = get_object_or_404(plan_meal_calendar, id=schedule_id,
+                                 plan=meal_plan)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+
+    new_date = request.POST.get('scheduled_date')
+    if not new_date:
+        return JsonResponse({'ok': False, 'error': 'scheduled_date required'}, status=400)
+    schedule.scheduled_date = new_date
+    schedule.save(update_fields=['scheduled_date', 'date_updated'])
+    return JsonResponse({'ok': True})
+
+
+@login_required
+def calendar_delete_meal(request, plan_id, schedule_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    schedule = get_object_or_404(plan_meal_calendar, id=schedule_id,
+                                 plan=meal_plan)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+    schedule.delete()
+
+    if _is_json_request(request):
+        return JsonResponse({'ok': True})
+    return redirect('plan-calendar', plan_id=plan_id)
+
+
+@login_required
+def calendar_update_label(request, plan_id, schedule_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    schedule = get_object_or_404(plan_meal_calendar, id=schedule_id,
+                                 plan=meal_plan)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+
+    schedule.section_preset = request.POST.get('section_preset') or None
+    schedule.section_label = request.POST.get('section_label') or None
+    schedule.save(update_fields=['section_preset', 'section_label', 'date_updated'])
+
+    if _is_json_request(request):
+        return JsonResponse({'ok': True, 'display_section': schedule.display_section()})
+    return redirect('plan-calendar', plan_id=plan_id)
+
+
+@login_required
+def calendar_add_note(request, plan_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+
+    scheduled_date = request.POST.get('scheduled_date')
+    note_text = (request.POST.get('note_text') or '').strip()
+    if not scheduled_date:
+        return JsonResponse({'ok': False, 'error': 'scheduled_date required'}, status=400)
+
+    if not note_text:
+        return JsonResponse({'ok': False, 'error': 'note_text required'}, status=400)
+
+    try:
+        note_date = datetime.strptime(scheduled_date, '%Y-%m-%d').date()
+    except ValueError:
+        return JsonResponse({'ok': False, 'error': 'Invalid scheduled_date format'}, status=400)
+
+    if len(note_text) > 120:
+        return JsonResponse({'ok': False, 'error': 'note_text too long'}, status=400)
+
+    note_obj = plan_calendar_placeholder.objects.create(
+        plan=meal_plan,
+        placeholder_date=note_date,
+        label=note_text,
+    )
+    return JsonResponse({'ok': True, 'note_id': note_obj.id, 'note': note_obj.label})
+
+
+@login_required
+def calendar_update_note(request, plan_id, note_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+
+    note_obj = get_object_or_404(plan_calendar_placeholder,
+                                 id=note_id,
+                                 plan=meal_plan)
+    note_text = (request.POST.get('note_text') or '').strip()
+
+    if len(note_text) > 120:
+        return JsonResponse({'ok': False, 'error': 'note_text too long'}, status=400)
+
+    note_obj.label = note_text
+    note_obj.save(update_fields=['label'])
+    return JsonResponse({'ok': True, 'note_id': note_obj.id, 'note': note_obj.label})
+
+
+@login_required
+def calendar_delete_note(request, plan_id, note_id):
+    meal_plan = get_object_or_404(plan, owner=request.user,
+                                  soft_delete=False, id=plan_id)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required'}, status=405)
+
+    note_obj = get_object_or_404(plan_calendar_placeholder,
+                                 id=note_id,
+                                 plan=meal_plan)
+    note_obj.delete()
+    return JsonResponse({'ok': True})
 
 
 @login_required

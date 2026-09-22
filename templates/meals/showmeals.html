@@ -42,6 +42,9 @@
       <td><a href="{% url 'shop-list' mp.id %}">
         <img src="{% static 'images/shop-list.svg' %}" height="80" width="80" alt="Image of a shopping list being checked off" title="View shopping list for this meal plan">
             <br>View Shopping List</a></td>
+            <td><a href="{% url 'plan-calendar' mp.id %}">
+                <img src="{% static 'images/make-list.svg' %}" height="80" width="80" alt="Image of a calendar" title="Plan meals on the 30-day calendar">
+                        <br>Plan on 30-Day Calendar</a></td>
     </tr>
    </table>
 </div>
