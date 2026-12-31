@@ -260,6 +260,37 @@ def account_delete_confirm(request):
     return render(request, 'registration/account_delete_confirm.html')
 
 
+def _shopping_list(owner, plan_id):
+    # Combine repeated entries for a recipe before totaling each item and unit.
+    amounts = (plan_list.objects.filter(owner=owner, plan_id=plan_id)
+               .exclude(item_id=1)
+               .values('item_id', 'item__item_name', 'item__item_location',
+                       'uom', 'meal_id', 'meal__title', 'meal__dummy')
+               .annotate(meal_qty=Sum('qty'),
+                         got=Max(Case(When(got=True, then=1), default=Value(0))))
+               .order_by('item__item_location', 'item_id', 'uom',
+                         'meal__title', 'meal_id'))
+    items = {}
+    for meal in amounts:
+        key = (meal['item_id'], meal['uom'])
+        if key not in items:
+            items[key] = {
+                'plan_id': plan_id,
+                'item_id': meal['item_id'],
+                'item__item_name': meal['item__item_name'],
+                'item__item_location': meal['item__item_location'],
+                'uom': meal['uom'],
+                'total_qty': 0,
+                'got': False,
+                'meals': [],
+            }
+        item = items[key]
+        item['total_qty'] += meal['meal_qty']
+        item['got'] = item['got'] or bool(meal['got'])
+        item['meals'].append(meal)
+    return list(items.values())
+
+
 @xframe_options_sameorigin
 @login_required
 def list_idx(request, plan_id, shp=0):
@@ -274,17 +305,7 @@ def list_idx(request, plan_id, shp=0):
         template = 'cooks/listedit.html'
     else:
         template = 'cooks/listshop.html'
-        list = (plan_list.objects.values('item_id', 'item__item_name', 'uom',
-                                         'item__item_location', 'plan_id')
-                         .filter(owner=request.user, plan_id=plan_id)
-                         .annotate(total_qty=Sum('qty'),
-                                   got=Max(Case(
-                                           When(got=True, then=1),
-                                           default=Value(0))
-                                           )
-                                   )
-                         .order_by('item__item_location', 'item', 'uom')
-                )
+        list = _shopping_list(request.user, plan_id)
     items = meal_item.objects.all()
     context = {'list': list, 'uoms': choices.uoms, 'items_search': items}
     return render(request, template, context)
